@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#13121c">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>聲線練唱</title>
+<meta name="claude:search" content="一個手機練唱工具：匯入歌曲或伴奏後，可以變速不變調、升降 Key、設定 A-B 循環和段落書籤，邊循環邊錄音，再和原唱逐句對比。深紫色暗色介面，分成練唱、原唱對比、進度三個分頁，可快速去人聲並儲存 WAV。類似卡拉 OK 練習器或音樂練習 App。">
+<style>
+:root{color-scheme:dark;--bg:#13121c;--card:#1e1d2b;--btn:#2d2b40;--btn2:#38365a;--ink:#f2f0ff;--dim:#a7a3c4;--acc:#c4b5fd;--acc-ink:#1b1530;--ok:#7ee0b5;--warn:#ffb4a8}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 14px 8px}
+h1{margin:0 0 10px;font-size:30px;line-height:1.1;display:flex;align-items:center;gap:10px}
+h1 svg{flex:none}
+nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+nav button{font-size:17px;padding:12px 4px}
+nav button[aria-selected=true]{background:var(--acc);color:var(--acc-ink)}
+main{padding:0 12px 60px;max-width:720px;margin:0 auto}
+section.card{background:var(--card);border-radius:22px;padding:16px;margin:12px 0}
+h2{margin:0 0 10px;font-size:21px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+h2 small{font-size:15px;color:var(--dim);font-weight:400}
+button,select,input[type=number],textarea{font:inherit;color:var(--ink)}
+button{background:var(--btn);border:0;border-radius:14px;min-height:48px;padding:10px 12px;font-weight:700;cursor:pointer}
+button:active{filter:brightness(1.25)}
+button:disabled{opacity:.4}
+button.pri{background:var(--acc);color:var(--acc-ink)}
+button.on{background:var(--acc);color:var(--acc-ink)}
+button.rec{background:#ff6f91;color:#2a0613}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:grid;gap:8px;margin-top:8px}
+.c2{grid-template-columns:repeat(2,minmax(0,1fr))}.c3{grid-template-columns:repeat(3,minmax(0,1fr))}.c4{grid-template-columns:repeat(4,minmax(0,1fr))}.c5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.big{font-size:44px;font-weight:800;text-align:center;color:var(--acc);align-self:center;line-height:1}
+.mid{display:grid;grid-template-columns:64px minmax(0,1fr) 64px;gap:8px;align-items:center;margin-top:6px}
+.mid button{font-size:28px}
+input[type=range]{width:100%;accent-color:var(--acc);height:36px;margin:6px 0 0}
+.dim{color:var(--dim);font-size:15px;margin:8px 0 0}
+.msg{color:var(--ok);font-weight:700;margin:4px 2px 0;min-height:1.5em}
+.msg.err{color:var(--warn)}
+.time{font-variant-numeric:tabular-nums;font-size:22px;font-weight:700}
+.ab{font-variant-numeric:tabular-nums;color:var(--dim)}
+.song{font-size:19px;font-weight:800;word-break:break-all;margin:0}
+.bar{height:6px;background:var(--btn);border-radius:3px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:0;background:var(--acc)}
+label.chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:17px}
+label.chk input{width:24px;height:24px;accent-color:var(--acc)}
+.list{display:grid;gap:8px;margin-top:8px}
+.take{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto;gap:6px;align-items:center;background:var(--btn);border-radius:14px;padding:6px 6px 6px 12px}
+.take span{font-size:15px}
+.take button{min-height:40px;padding:6px 10px;background:var(--btn2)}
+.take button.on{background:var(--acc)}
+textarea{width:100%;min-height:72px;background:var(--btn);border:0;border-radius:12px;padding:10px;font-size:16px}
+input[type=number]{width:100%;background:var(--btn);border:0;border-radius:12px;padding:10px;font-size:16px}
+dialog{background:var(--card);color:var(--ink);border:0;border-radius:22px;padding:18px;width:min(92vw,460px)}
+dialog::backdrop{background:#0009}
+dialog h3{margin:0 0 10px}
+.note b{color:var(--dim);font-weight:700;margin-right:8px}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1><svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="11" fill="#2d2b40"/><g stroke="#c4b5fd" stroke-width="3" stroke-linecap="round"><path d="M10 15v8M15 11v16M20 14v10M25 10v18M30 16v6"/></g></svg>聲線練唱</h1>
+  <nav role="tablist">
+    <button role="tab" id="tab-practice" aria-selected="true">練唱</button>
+    <button role="tab" id="tab-compare" aria-selected="false">原唱對比</button>
+    <button role="tab" id="tab-progress" aria-selected="false">進度</button>
+  </nav>
+  <p class="msg" id="msg"></p>
+</header>
+<main>
+<!-- 練唱 -->
+<div id="v-practice">
+  <section class="card">
+    <p class="song" id="songName">還沒有匯入歌曲</p>
+    <p class="dim">支援 MP3、WAV、M4A。匯入一次就會存在手機裡，下次打開還在。</p>
+    <div class="row c2">
+      <button class="pri" id="btnImport">匯入歌曲／伴奏</button>
+      <button id="btnLibrary">已匯入歌曲</button>
+    </div>
+    <input type="file" id="fileSong" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac" class="hide">
+  </section>
+
+  <section class="card">
+    <h2><span id="srcLabel">原音檔</span><small id="secLabel"></small></h2>
+    <input type="range" id="seek" min="0" max="1000" value="0" aria-label="播放位置">
+    <div class="time" id="time">0:00.000 / 0:00.000</div>
+    <div class="ab" id="abText">A —　B —</div>
+    <div class="row c3">
+      <button id="btnA">設 A</button>
+      <button id="btnB">設 B</button>
+      <button id="btnFine">微調 A／B</button>
+    </div>
+    <div class="row c2">
+      <button class="pri" id="btnPlay">播放</button>
+      <button id="btnLoop">循環已關</button>
+    </div>
+    <div class="row"><button id="btnRec">開始循環錄音</button></div>
+    <p class="dim" id="recHint">建議戴耳機。按下後會從 A 開始播，每唱完一輪 A-B 就自動存一筆錄音。</p>
+    <input type="file" id="fileTake" accept="audio/*" capture class="hide">
+    <div class="bar hide" id="procBar"><i></i></div>
+  </section>
+
+  <section class="card">
+    <h2>升降 Key <small id="keyText">原 Key</small></h2>
+    <div class="row c3">
+      <button id="keyDown">降半音</button>
+      <button id="keyReset">原 Key</button>
+      <button id="keyUp">升半音</button>
+    </div>
+    <input type="range" id="keySlider" min="-6" max="6" step="1" value="0" aria-label="升降 Key">
+    <p class="dim">每格 1 半音，可調整 -6 到 +6 半音。</p>
+  </section>
+
+  <section class="card">
+    <h2>播放速度 <small>每次 1%</small></h2>
+    <div class="mid">
+      <button id="spDown" aria-label="慢 1%">−</button>
+      <div class="big" id="spText">100%</div>
+      <button id="spUp" aria-label="快 1%">+</button>
+    </div>
+    <input type="range" id="spSlider" min="50" max="150" step="1" value="100" aria-label="播放速度">
+    <div class="row c5" id="spPresets"></div>
+    <div class="row c2">
+      <button id="spInput">輸入速度</button>
+      <button id="spReset">回到原速 100%</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>段落書籤</h2>
+    <div class="list" id="sections"></div>
+    <div class="row c2">
+      <button id="secAdd">新增段落</button>
+      <button id="secRename">改段落名稱</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>伴奏 <small id="vocalState">原音</small></h2>
+    <div class="row c2">
+      <button id="vocOff" class="on">原音檔</button>
+      <button id="vocOn">快速去人聲</button>
+    </div>
+    <p class="dim">快速去人聲會把左右聲道中間的聲音（通常是主唱）消掉，低音保留。效果看歌而定，對混響重或單聲道的歌比較弱。想要更乾淨的伴奏，可以先用電腦的 AI 分離工具做好，再用「匯入歌曲／伴奏」匯進來。</p>
+  </section>
+
+  <section class="card">
+    <h2>儲存 WAV</h2>
+    <label class="chk"><input type="checkbox" id="exSpeed" checked> <span id="exSpeedT">套用播放速度（100%）</span></label>
+    <label class="chk"><input type="checkbox" id="exKey" checked> <span id="exKeyT">套用升降 Key（原 Key）</span></label>
+    <label class="chk"><input type="checkbox" id="exVoc" checked> 套用去人聲（如果有開）</label>
+    <label class="chk"><input type="checkbox" id="exAB"> 只儲存 A-B</label>
+    <div class="row"><button id="btnWav">儲存練唱音檔（WAV）</button></div>
+  </section>
+</div>
+
+<!-- 原唱對比 -->
+<div id="v-compare" class="hide">
+  <section class="card">
+    <h2><span id="cmpTitle">第一段 · 同句比較</span></h2>
+    <div class="row c4">
+      <button id="cmpOrig">原唱</button>
+      <button id="cmpA">我的 A</button>
+      <button id="cmpB">我的 B</button>
+      <button id="cmpStop">停止</button>
+    </div>
+    <div class="row"><button id="cmpSec">切換段落</button></div>
+    <p class="dim" id="cmpHint">先用 A-B 循環唱完一輪，錄音就會出現在這裡。到「進度」頁的錄音旁邊按 A 或 B，就能挑要比較的兩次。</p>
+  </section>
+  <section class="card">
+    <h2>原唱片段 <small id="origName">尚未匯入</small></h2>
+    <p class="dim">選擇同一首歌的原唱音檔。原唱的 A-B 可以和伴奏分開設定，因為兩個檔案的開頭時間常常不一樣。</p>
+    <div class="row c2">
+      <button class="pri" id="origImport">匯入原唱</button>
+      <button id="origAB">原唱 A／B</button>
+    </div>
+    <p class="ab" id="origABText"></p>
+    <input type="file" id="fileOrig" accept="audio/*,.mp3,.wav,.m4a" class="hide">
+  </section>
+</div>
+
+<!-- 進度 -->
+<div id="v-progress" class="hide">
+  <section class="card">
+    <h2 id="progTitle">第一段 · 練習進度</h2>
+    <div class="row"><button id="progSec">切換段落</button></div>
+    <p class="note"><b>練習重點</b><span id="noteFocus">尚未填寫</span></p>
+    <p class="note"><b>老師提醒</b><span id="noteTeacher">尚未填寫</span></p>
+    <div class="row"><button id="noteEdit">編輯練習筆記</button></div>
+    <p class="msg" id="takeCount">這段共 0 遍完整錄音</p>
+  </section>
+  <section class="card">
+    <h2>練習紀錄</h2>
+    <div class="list" id="takes"></div>
+    <p class="dim" id="takesEmpty">唱完一輪 A-B 之後，這裡會留下一筆錄音。</p>
+  </section>
+</div>
+</main>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"><h3 id="dlgTitle"></h3><div id="dlgBody"></div><div class="row c2"><button value="cancel" id="dlgCancel">取消</button><button value="ok" class="pri" id="dlgOk">確定</button></div></form></dialog>
+
+<script id="dspSrc">
+// 音訊處理：變速不變調（WSOLA）、升降 Key、快速去人聲、WAV 編碼。
+// 這份檔案同時給 Web Worker 和測試使用。
+const DSP = (() => {
+  // 時間伸縮：alpha = 輸出長度 / 輸入長度。所有聲道共用同一組對齊位移，避免左右相位錯開。
+  function wsola(chs, alpha, onProgress) {
+    const N = 2048, Hs = N / 2, Ha = Hs / alpha, D = 4, SEARCH = 512, L = 1024;
+    const len = chs[0].length;
+    const outLen = Math.max(1, Math.round(len * alpha));
+    const out = chs.map(() => new Float32Array(outLen + N));
+    const win = new Float32Array(N);
+    for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N);
+    // 搜尋用的單聲道降取樣訊號
+    const mlen = Math.floor(len / D);
+    const mono = new Float32Array(mlen);
+    for (let i = 0; i < mlen; i++) {
+      let s = 0;
+      for (const c of chs) s += c[i * D];
+      mono[i] = s;
+    }
+    const frames = Math.ceil(outLen / Hs) + 1;
+    let prev = 0;
+    const sD = SEARCH / D, lD = L / D;
+    for (let k = 0; k < frames; k++) {
+      const nominal = Math.round(k * Ha);
+      let pos = nominal;
+      if (k > 0) {
+        const target = Math.floor((prev + Hs) / D);
+        const base = Math.floor(nominal / D);
+        let best = -Infinity, bestOff = 0;
+        if (target + lD < mlen) {
+          for (let o = -sD; o <= sD; o++) {
+            const st = base + o;
+            if (st < 0 || st + lD >= mlen) continue;
+            let s = 0;
+            for (let i = 0; i < lD; i++) s += mono[st + i] * mono[target + i];
+            if (s > best) { best = s; bestOff = o; }
+          }
+        }
+        pos = Math.max(0, nominal + bestOff * D);
+      }
+      const o0 = k * Hs;
+      for (let c = 0; c < chs.length; c++) {
+        const src = chs[c], dst = out[c];
+        for (let i = 0; i < N; i++) {
+          const si = pos + i;
+          if (si >= len) break;
+          if (o0 + i < dst.length) dst[o0 + i] += win[i] * src[si];
+        }
+      }
+      prev = pos;
+      if (onProgress && k % 2000 === 0) onProgress(k / frames);
+    }
+    return out.map((o) => o.subarray(0, outLen));
+  }
+
+  // 以 rate 倍速讀取（線性內插），rate > 1 音調變高、長度變短
+  function resample(chs, rate) {
+    const len = chs[0].length;
+    const outLen = Math.max(1, Math.floor(len / rate));
+    return chs.map((src) => {
+      const o = new Float32Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const x = i * rate, j = Math.floor(x), f = x - j;
+        const a = src[j] || 0, b = j + 1 < len ? src[j + 1] : a;
+        o[i] = a + (b - a) * f;
+      }
+      return o;
+    });
+  }
+
+  // speed：播放速度（1 = 原速），semis：升降半音
+  function process(chs, speed, semis, onProgress) {
+    if (speed === 1 && semis === 0) return chs.map((c) => c.slice());
+    const r = Math.pow(2, semis / 12);
+    const alpha = r / speed;
+    let out = Math.abs(alpha - 1) < 1e-6 ? chs.map((c) => c.slice()) : wsola(chs, alpha, onProgress);
+    if (semis !== 0) out = resample(out, r);
+    return out;
+  }
+
+  // 快速去人聲：消掉左右聲道中間的聲音（多半是主唱），但保留 150Hz 以下的低音
+  function removeVocals(chs, sampleRate) {
+    if (chs.length < 2) return null;
+    const [Lc, Rc] = chs, n = Lc.length;
+    const outL = new Float32Array(n), outR = new Float32Array(n);
+    // 二階低通（Butterworth），雙向濾波避免相位偏移
+    const fc = 150, w0 = (2 * Math.PI * fc) / sampleRate, q = Math.SQRT1_2;
+    const al = Math.sin(w0) / (2 * q), cw = Math.cos(w0), a0 = 1 + al;
+    const b0 = (1 - cw) / 2 / a0, b1 = (1 - cw) / a0, b2 = b0, a1 = (-2 * cw) / a0, a2 = (1 - al) / a0;
+    const mid = new Float32Array(n);
+    for (let i = 0; i < n; i++) mid[i] = (Lc[i] + Rc[i]) / 2;
+    const lp = new Float32Array(n);
+    const run = (src, dst, rev) => {
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      for (let t = 0; t < n; t++) {
+        const i = rev ? n - 1 - t : t;
+        const x = src[i];
+        const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x; y2 = y1; y1 = y;
+        dst[i] = y;
+      }
+    };
+    run(mid, lp, false);
+    const lp2 = new Float32Array(n);
+    run(lp, lp2, true);
+    for (let i = 0; i < n; i++) {
+      const side = (Lc[i] - Rc[i]) / 2;
+      outL[i] = side + lp2[i];
+      outR[i] = -side + lp2[i];
+    }
+    return [outL, outR];
+  }
+
+  function encodeWav(chs, sampleRate) {
+    const nc = chs.length, n = chs[0].length;
+    const buf = new ArrayBuffer(44 + n * nc * 2);
+    const v = new DataView(buf);
+    const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    ws(0, 'RIFF'); v.setUint32(4, 36 + n * nc * 2, true); ws(8, 'WAVE');
+    ws(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, nc, true);
+    v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * nc * 2, true);
+    v.setUint16(32, nc * 2, true); v.setUint16(34, 16, true);
+    ws(36, 'data'); v.setUint32(40, n * nc * 2, true);
+    let o = 44;
+    for (let i = 0; i < n; i++) {
+      for (let c = 0; c < nc; c++) {
+        const s = Math.max(-1, Math.min(1, chs[c][i]));
+        v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        o += 2;
+      }
+    }
+    return buf;
+  }
+
+  return { wsola, resample, process, removeVocals, encodeWav };
+})();
+
+if (typeof self !== 'undefined' && typeof window === 'undefined' && typeof module === 'undefined') {
+  // Worker 端
+  self.onmessage = (e) => {
+    const { id, op, chs, speed, semis, sampleRate } = e.data;
+    try {
+      let out;
+      const prog = (p) => self.postMessage({ id, progress: p });
+      if (op === 'process') out = DSP.process(chs, speed, semis, prog);
+      else if (op === 'vocals') out = DSP.removeVocals(chs, sampleRate);
+      else if (op === 'wav') {
+        const wav = DSP.encodeWav(chs, sampleRate);
+        self.postMessage({ id, wav }, [wav]);
+        return;
+      }
+      self.postMessage({ id, out }, out ? out.map((c) => c.buffer) : []);
+    } catch (err) {
+      self.postMessage({ id, error: String(err) });
+    }
+  };
+}
+if (typeof module !== 'undefined') module.exports = DSP;
+
+</script>
+<script>
+{
+const $ = (i) => document.getElementById(i);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const fmt = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + s.toFixed(3).padStart(6, '0'); };
+const fmtS = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = Math.floor(t - m * 60); return m + ':' + String(s).padStart(2, '0'); };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const NUMS = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+
+function say(t, err) { const m = $('msg'); m.textContent = t || ''; m.classList.toggle('err', !!err); }
+
+// ---------- 儲存（IndexedDB，失敗就只放記憶體） ----------
+const mem = { files: new Map(), songs: new Map(), takes: new Map(), kv: new Map() };
+let idb = null;
+function openDB() {
+  return new Promise((res) => {
+    try {
+      const r = indexedDB.open('voice-practice', 1);
+      r.onupgradeneeded = () => { for (const s of ['files', 'songs', 'takes', 'kv']) r.result.createObjectStore(s); };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => res(null);
+    } catch (e) { res(null); }
+  });
+}
+function tx(store, mode, fn) {
+  if (!idb) return Promise.resolve(fn(null));
+  return new Promise((res, rej) => {
+    const t = idb.transaction(store, mode), s = t.objectStore(store);
+    const r = fn(s);
+    t.oncomplete = () => res(r && 'result' in r ? r.result : undefined);
+    t.onerror = () => rej(t.error);
+  });
+}
+const db = {
+  async put(store, key, val) { mem[store].set(key, val); try { await tx(store, 'readwrite', (s) => s && s.put(val, key)); } catch (e) { say('手機空間不足或瀏覽器不允許儲存，這次的資料關掉後不會保留。', true); } },
+  async get(store, key) { if (mem[store].has(key)) return mem[store].get(key); try { const v = await tx(store, 'readonly', (s) => s && s.get(key)); if (v !== undefined) mem[store].set(key, v); return v; } catch (e) { return undefined; } },
+  async del(store, key) { mem[store].delete(key); try { await tx(store, 'readwrite', (s) => s && s.delete(key)); } catch (e) {} },
+  async all(store) {
+    try {
+      if (idb) {
+        const vals = await tx(store, 'readonly', (s) => s.getAll());
+        return vals || [];
+      }
+    } catch (e) {}
+    return [...mem[store].values()];
+  }
+};
+
+// ---------- 音訊 ----------
+let ctx = null;
+function ac() { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); return ctx; }
+
+const workerUrl = URL.createObjectURL(new Blob([$('dspSrc').textContent], { type: 'text/javascript' }));
+let worker = null, jobN = 0;
+const jobs = new Map();
+function getWorker() {
+  if (!worker) {
+    worker = new Worker(workerUrl);
+    worker.onmessage = (e) => { const j = jobs.get(e.data.id); if (!j) return; if ('progress' in e.data) return j.prog && j.prog(e.data.progress); jobs.delete(e.data.id); e.data.error ? j.rej(new Error(e.data.error)) : j.res(e.data); };
+  }
+  return worker;
+}
+function run(op, chs, extra, prog) {
+  const id = ++jobN;
+  const copy = chs.map((c) => c.slice());
+  return new Promise((res, rej) => { jobs.set(id, { res, rej, prog }); getWorker().postMessage({ id, op, chs: copy, ...extra }, copy.map((c) => c.buffer)); });
+}
+function chans(buf, from = 0, to = buf.length) { const a = []; for (let c = 0; c < buf.numberOfChannels; c++) a.push(buf.getChannelData(c).subarray(from, to)); return a; }
+function toBuffer(chs, sr) { const b = ac().createBuffer(chs.length, chs[0].length, sr); chs.forEach((c, i) => b.copyToChannel(c, i)); return b; }
+async function decode(blob) { const ab = await blob.arrayBuffer(); return await new Promise((res, rej) => { const p = ac().decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); }); }
+
+// ---------- 狀態 ----------
+const S = {
+  song: null,      // 目前歌曲設定
+  buf: null,       // 原始音訊
+  vocBuf: null,    // 去人聲版
+  orig: null,      // 原唱音訊
+  proc: null,      // {key, start, buf} 已處理好的播放用音訊
+  src: null, startCtx: 0, startPos: 0, playing: false, loop: false,
+  recording: false, mediaRec: null, recStream: null, loopIdx: 0,
+  cmpA: null, cmpB: null, cmpSrc: null, cmpAudio: null
+};
+const sec = () => S.song && (S.song.sections.find((x) => x.id === S.song.cur) || S.song.sections[0]);
+const secName = (x) => x ? x.name : '第一段';
+function newSong(name, fileId) {
+  return { id: uid(), name, fileId, speed: 100, semis: 0, vocal: false, origFileId: null, origName: '', cur: null, addedAt: Date.now(),
+    sections: [0, 1, 2].map((i) => ({ id: uid(), name: '第' + NUMS[i] + '段', a: null, b: null, oa: null, ob: null, focus: '', teacher: '' })) };
+}
+const save = () => S.song && db.put('songs', S.song.id, S.song);
+
+// ---------- 載入歌曲 ----------
+async function loadSong(song) {
+  stop(); stopCompare();
+  S.song = song; S.song.cur = S.song.cur || S.song.sections[0].id;
+  S.buf = S.vocBuf = S.orig = S.proc = null; S.cmpA = S.cmpB = null;
+  render(); say('讀取音檔中…');
+  try {
+    const f = await db.get('files', song.fileId);
+    if (!f) throw new Error('missing');
+    S.buf = await decode(f.blob);
+    say('');
+  } catch (e) { S.buf = null; say('讀不到音檔。若檔案已移動，請重新匯入。', true); }
+  if (song.origFileId) {
+    try { const o = await db.get('files', song.origFileId); if (o) S.orig = await decode(o.blob); } catch (e) {}
+  }
+  if (S.buf && song.vocal) await ensureVocal();
+  try { await db.put('kv', 'last', song.id); } catch (e) {}
+  render(); renderTakes();
+}
+
+async function importSong(file) {
+  if (!file) return;
+  say('匯入中…');
+  const fileId = uid();
+  await db.put('files', fileId, { name: file.name, blob: file });
+  const song = newSong(file.name, fileId);
+  await db.put('songs', song.id, song);
+  await loadSong(song);
+  if (S.buf) say('已匯入「' + file.name + '」');
+}
+
+// ---------- 播放引擎 ----------
+const dur = () => (S.buf ? S.buf.duration : 0);
+const speed = () => (S.song ? S.song.speed / 100 : 1);
+function abOk() { const x = sec(); return x && x.a != null && x.b != null && x.b > x.a; }
+function srcBuf() { return S.song && S.song.vocal && S.vocBuf ? S.vocBuf : S.buf; }
+
+// 處理範圍：循環開著就只處理 A-B（快很多），否則整首
+async function prepare() {
+  const b = srcBuf(); if (!b) return null;
+  const x = sec(), loopRange = S.loop && abOk();
+  const start = loopRange ? Math.max(0, x.a - 0.3) : 0, end = loopRange ? Math.min(b.duration, x.b + 0.3) : b.duration;
+  const key = [S.song.speed, S.song.semis, S.song.vocal && !!S.vocBuf, start.toFixed(3), end.toFixed(3)].join('|');
+  if (S.proc && S.proc.key === key) return S.proc;
+  if (S.song.speed === 100 && S.song.semis === 0 && !loopRange) { S.proc = { key, start: 0, buf: b }; return S.proc; }
+  const sr = b.sampleRate, from = Math.floor(start * sr), to = Math.floor(end * sr);
+  const bar = $('procBar'); bar.classList.remove('hide'); bar.firstElementChild.style.width = '0';
+  say('正在調整速度和 Key…');
+  try {
+    const r = await run('process', chans(b, from, to), { speed: speed(), semis: S.song.semis }, (p) => { bar.firstElementChild.style.width = Math.round(p * 100) + '%'; });
+    S.proc = { key, start, buf: toBuffer(r.out, sr) };
+    say('');
+    return S.proc;
+  } catch (e) { say('處理失敗：' + e.message, true); return null; } finally { bar.classList.add('hide'); }
+}
+
+// 目前播放位置（原曲秒數）
+function pos() {
+  if (!S.playing) return S.startPos;
+  let t = (ac().currentTime - S.startCtx) * speed() + S.startPos;
+  if (S.loop && abOk()) { const x = sec(), L = x.b - x.a; if (t >= x.b) t = x.a + ((t - x.a) % L); }
+  return t;
+}
+
+async function play(at) {
+  if (!S.buf) return say('請先匯入歌曲。', true);
+  ac();
+  const resume = at == null ? S.startPos : at;
+  stopSource();
+  const p = await prepare(); if (!p) return;
+  const x = sec(), looping = S.loop && abOk();
+  let t = resume;
+  if (looping && (t < x.a || t >= x.b)) t = x.a;
+  if (t >= dur()) t = 0;
+  const node = ac().createBufferSource();
+  node.buffer = p.buf; node.connect(ac().destination);
+  const sp = speed();
+  if (looping) { node.loop = true; node.loopStart = (x.a - p.start) / sp; node.loopEnd = (x.b - p.start) / sp; }
+  node.onended = () => { if (S.src === node) { S.playing = false; S.src = null; S.startPos = looping ? x.a : 0; render(); } };
+  node.start(0, Math.max(0, (t - p.start) / sp));
+  S.src = node; S.startCtx = ac().currentTime; S.startPos = t; S.playing = true;
+  S.loopIdx = 0;
+  render();
+}
+function stopSource() { if (S.src) { const s = S.src; S.src = null; try { s.stop(); } catch (e) {} } }
+function pause() { S.startPos = pos(); stopSource(); S.playing = false; render(); }
+function stop() { if (S.recording) stopRec(); stopSource(); S.playing = false; render(); }
+async function restartIfPlaying() { if (S.playing) { const t = pos(); await play(t); } }
+
+// ---------- 循環錄音 ----------
+let recChunks = [], recSecId = null;
+async function startRec() {
+  if (!S.buf) return say('請先匯入歌曲。', true);
+  if (!abOk()) return say('先設好 A 和 B，才能循環錄音。', true);
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return recFallback();
+  try { S.recStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+  catch (e) { return recFallback(); }
+  S.recording = true; S.loop = true; recSecId = sec().id;
+  await play(sec().a);
+  if (!S.playing) { stopRec(); return; }
+  beginTake();
+  say('錄音中：每唱完一輪 A-B 會自動存一筆。');
+}
+function beginTake() {
+  recChunks = [];
+  const mr = new MediaRecorder(S.recStream);
+  mr.ondataavailable = (e) => e.data.size && recChunks.push(e.data);
+  const chunks = recChunks, secId = recSecId;
+  mr.onstop = () => { if (mr._keep && chunks.length) saveTake(new Blob(chunks, { type: mr.mimeType || 'audio/webm' }), secId); };
+  mr.start();
+  S.mediaRec = mr;
+}
+function endTake(keep) { const mr = S.mediaRec; if (mr && mr.state !== 'inactive') { mr._keep = keep; mr.stop(); } S.mediaRec = null; }
+function stopRec() {
+  endTake(false); // 沒唱完一輪的不存
+  if (S.recStream) S.recStream.getTracks().forEach((t) => t.stop());
+  S.recStream = null; S.recording = false;
+  say('已停止錄音。');
+  render();
+}
+function recFallback() {
+  say('這個畫面不能直接用麥克風。改用手機錄音程式錄一段，錄完會加進這段的紀錄。', true);
+  $('fileTake').click();
+}
+async function saveTake(blob, secId) {
+  const t = { id: uid(), songId: S.song.id, secId, blob, at: Date.now(), speed: S.song.speed, semis: S.song.semis };
+  await db.put('takes', t.id, t);
+  renderTakes();
+  const n = (await takesFor(secId)).length;
+  say('已存第 ' + n + ' 遍錄音。');
+}
+async function takesFor(secId) { return (await db.all('takes')).filter((t) => t.songId === S.song.id && (!secId || t.secId === secId)).sort((a, b) => a.at - b.at); }
+
+// 每一輪 A-B 結束時：存一筆、開下一筆
+let lastPos = 0;
+function tick() {
+  if (S.playing) {
+    const p = pos();
+    if (S.recording && S.mediaRec && p + 0.05 < lastPos) { endTake(true); beginTake(); }
+    lastPos = p;
+  }
+  renderTime();
+  requestAnimationFrame(tick);
+}
+
+// ---------- 原唱對比 ----------
+function stopCompare() {
+  if (S.cmpSrc) { try { S.cmpSrc.stop(); } catch (e) {} S.cmpSrc = null; }
+  if (S.cmpAudio) { S.cmpAudio.pause(); URL.revokeObjectURL(S.cmpAudio.src); S.cmpAudio = null; }
+  ['cmpOrig', 'cmpA', 'cmpB'].forEach((i) => $(i).classList.remove('on'));
+}
+function playOrig() {
+  stop(); stopCompare();
+  if (!S.orig) return say('先匯入原唱。', true);
+  const x = sec(), a = x.oa != null ? x.oa : x.a, b = x.ob != null ? x.ob : x.b;
+  if (a == null || b == null || b <= a) return say('先設好這段的 A-B（或原唱 A／B）。', true);
+  const n = ac().createBufferSource(); n.buffer = S.orig; n.connect(ac().destination);
+  n.start(0, a, b - a); S.cmpSrc = n; $('cmpOrig').classList.add('on');
+  n.onended = () => { if (S.cmpSrc === n) stopCompare(); };
+}
+async function playTake(id, btn) {
+  stop(); stopCompare();
+  const t = id && (await db.get('takes', id));
+  if (!t) return say('先在「進度」頁挑一筆錄音按 A 或 B。', true);
+  const a = new Audio(URL.createObjectURL(t.blob)); S.cmpAudio = a;
+  if (btn) $(btn).classList.add('on');
+  a.onended = () => { if (S.cmpAudio === a) stopCompare(); };
+  a.play().catch(() => say('播放被手機擋住，請再按一次。', true));
+}
+
+// ---------- 對話框 ----------
+function ask(title, html, onOk) {
+  $('dlgTitle').textContent = title; $('dlgBody').innerHTML = html;
+  const d = $('dlg');
+  d.onclose = () => { if (d.returnValue === 'ok') onOk(); };
+  d.returnValue = ''; d.showModal();
+}
+
+// ---------- 畫面 ----------
+function render() {
+  const s = S.song, x = sec();
+  $('songName').textContent = s ? s.name : '還沒有匯入歌曲';
+  $('srcLabel').textContent = s && s.vocal && S.vocBuf ? '去人聲伴奏' : '原音檔';
+  $('secLabel').textContent = s ? secName(x) : '';
+  $('abText').textContent = 'A ' + (x && x.a != null ? fmt(x.a) : '—') + '　B ' + (x && x.b != null ? fmt(x.b) : '—');
+  $('btnPlay').textContent = S.playing ? '暫停' : '播放';
+  $('btnLoop').textContent = S.loop ? '循環已開' : '循環已關';
+  $('btnLoop').classList.toggle('on', S.loop);
+  $('btnRec').textContent = S.recording ? '停止錄音' : '開始循環錄音';
+  $('btnRec').className = S.recording ? 'rec' : 'pri';
+  const sp = s ? s.speed : 100, se = s ? s.semis : 0;
+  $('spText').textContent = sp + '%'; $('spSlider').value = sp;
+  const keyT = se === 0 ? '原 Key' : (se > 0 ? '+' : '') + se + ' 半音';
+  $('keyText').textContent = keyT; $('keySlider').value = se;
+  $('exSpeedT').textContent = '套用播放速度（' + sp + '%）';
+  $('exKeyT').textContent = '套用升降 Key（' + keyT + '）';
+  $('vocOff').classList.toggle('on', !(s && s.vocal)); $('vocOn').classList.toggle('on', !!(s && s.vocal));
+  $('vocalState').textContent = s && s.vocal ? '已去人聲' : '原音';
+  [...$('spPresets').children].forEach((b) => b.classList.toggle('on', +b.dataset.v === sp));
+  $('sections').innerHTML = s ? s.sections.map((q) => '<button data-sec="' + q.id + '" class="' + (q.id === x.id ? 'on' : '') + '">' + esc(q.name) + ' · ' + (q.a != null && q.b != null ? fmtS(q.a) + '–' + fmtS(q.b) : '待設 A-B') + '</button>').join('') : '<p class="dim">匯入歌曲後就能設段落。</p>';
+  $('cmpTitle').textContent = secName(x) + ' · 同句比較';
+  $('progTitle').textContent = secName(x) + ' · 練習進度';
+  $('origName').textContent = s && s.origName ? s.origName : '尚未匯入';
+  $('origABText').textContent = x && (x.oa != null || x.ob != null) ? '原唱 A ' + fmt(x.oa) + '　B ' + fmt(x.ob) : (S.orig ? '原唱沿用這段的 A-B 時間' : '');
+  $('noteFocus').textContent = x && x.focus ? x.focus : '尚未填寫';
+  $('noteTeacher').textContent = x && x.teacher ? x.teacher : '尚未填寫';
+  $('cmpA').disabled = !S.cmpA; $('cmpB').disabled = !S.cmpB; $('cmpOrig').disabled = !S.orig;
+  renderTime();
+}
+let seeking = false;
+function renderTime() {
+  const p = pos(), d = dur();
+  $('time').textContent = fmt(p) + ' / ' + fmt(d);
+  if (!seeking) $('seek').value = d ? Math.round((p / d) * 1000) : 0;
+}
+async function renderTakes() {
+  if (!S.song) { $('takes').innerHTML = ''; return; }
+  const x = sec(), list = await takesFor(x.id);
+  $('takeCount').textContent = '這段共 ' + list.length + ' 遍完整錄音';
+  $('takesEmpty').classList.toggle('hide', list.length > 0);
+  $('takes').innerHTML = list.slice().reverse().map((t, i) => {
+    const d = new Date(t.at);
+    const label = '第 ' + (list.length - i) + ' 遍 · ' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ' · ' + t.speed + '%' + (t.semis ? ' ' + (t.semis > 0 ? '+' : '') + t.semis : '');
+    return '<div class="take"><span>' + esc(label) + '</span><button data-play="' + t.id + '">聽</button><button data-ab="A" data-id="' + t.id + '" class="' + (S.cmpA === t.id ? 'on' : '') + '">A</button><button data-ab="B" data-id="' + t.id + '" class="' + (S.cmpB === t.id ? 'on' : '') + '">B</button><button data-del="' + t.id + '" aria-label="刪除">刪</button></div>';
+  }).join('');
+  // 預設：最新兩遍
+  if (!S.cmpPicked) { S.cmpA = list.length ? list[list.length - 1].id : null; S.cmpB = list.length > 1 ? list[list.length - 2].id : null; }
+  $('takes').querySelectorAll('button[data-ab]').forEach((b) => b.classList.toggle('on', (b.dataset.ab === 'A' ? S.cmpA : S.cmpB) === b.dataset.id));
+  $('cmpA').disabled = !S.cmpA; $('cmpB').disabled = !S.cmpB;
+}
+
+function tab(name) {
+  for (const n of ['practice', 'compare', 'progress']) {
+    $('tab-' + n).setAttribute('aria-selected', n === name);
+    $('v-' + n).classList.toggle('hide', n !== name);
+  }
+  try { localStorage.setItem('vp-tab', name); } catch (e) {}
+  if (name !== 'practice') renderTakes();
+}
+
+// ---------- 操作 ----------
+async function setSpeed(v) { if (!S.song) return; S.song.speed = Math.max(50, Math.min(150, Math.round(v))); save(); render(); debRestart(); }
+async function setKey(v) { if (!S.song) return; S.song.semis = Math.max(-6, Math.min(6, Math.round(v))); save(); render(); debRestart(); }
+let deb = 0;
+function debRestart() { clearTimeout(deb); S.proc = null; deb = setTimeout(restartIfPlaying, 350); }
+async function ensureVocal() {
+  if (S.vocBuf || !S.buf) return;
+  if (S.buf.numberOfChannels < 2) { say('這首是單聲道，快速去人聲沒辦法用。', true); S.song.vocal = false; return; }
+  say('去人聲處理中…');
+  try { const r = await run('vocals', chans(S.buf), { sampleRate: S.buf.sampleRate }); S.vocBuf = toBuffer(r.out, S.buf.sampleRate); say('已切換成去人聲伴奏。'); }
+  catch (e) { say('去人聲失敗：' + e.message, true); S.song.vocal = false; }
+}
+function chooseSection(after) {
+  if (!S.song) return;
+  ask('切換段落', '<div class="list">' + S.song.sections.map((q) => '<label class="chk"><input type="radio" name="secPick" value="' + q.id + '"' + (q.id === S.song.cur ? ' checked' : '') + '> ' + esc(q.name) + '</label>').join('') + '</div>', () => {
+    const v = document.querySelector('input[name=secPick]:checked'); if (v) pickSection(v.value); after && after();
+  });
+}
+function pickSection(id) { const wasPlaying = S.playing; stop(); S.song.cur = id; S.proc = null; S.cmpA = S.cmpB = null; S.cmpPicked = false; save(); render(); renderTakes(); const x = sec(); if (x.a != null) S.startPos = x.a; if (wasPlaying) play(); }
+
+async function exportWav() {
+  if (!S.buf) return say('請先匯入歌曲。', true);
+  const useV = $('exVoc').checked && S.song.vocal && S.vocBuf;
+  const b = useV ? S.vocBuf : S.buf, sr = b.sampleRate, x = sec();
+  let from = 0, to = b.length;
+  if ($('exAB').checked) { if (!abOk()) return say('只儲存 A-B 需要先設 A 和 B。', true); from = Math.floor(x.a * sr); to = Math.floor(x.b * sr); }
+  const sp = $('exSpeed').checked ? speed() : 1, se = $('exKey').checked ? S.song.semis : 0;
+  const bar = $('procBar'); bar.classList.remove('hide');
+  say('製作 WAV 中…');
+  try {
+    let chs = chans(b, from, to);
+    if (sp !== 1 || se !== 0) chs = (await run('process', chs, { speed: sp, semis: se }, (p) => { bar.firstElementChild.style.width = Math.round(p * 100) + '%'; })).out;
+    const r = await run('wav', chs, { sampleRate: sr });
+    const base = S.song.name.replace(/\.[^.]+$/, '');
+    const name = base + (useV ? '_去人聲' : '') + (sp !== 1 ? '_' + Math.round(sp * 100) + '%' : '') + (se ? '_' + (se > 0 ? '+' : '') + se + 'key' : '') + ($('exAB').checked ? '_' + secName(x) : '') + '.wav';
+    await saveFile(name, new Blob([r.wav], { type: 'audio/wav' }));
+  } catch (e) { say('儲存失敗：' + e.message, true); } finally { bar.classList.add('hide'); }
+}
+async function saveFile(name, blob) {
+  let dl = null;
+  try { dl = window.claude && (await Promise.race([window.claude.use('downloads'), new Promise((r) => setTimeout(() => r(null), 1500))])); } catch (e) {}
+  if (dl) { try { await dl.save({ filename: name, data: blob }); say('已儲存「' + name + '」'); return; } catch (e) { say('儲存被取消了。', true); return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  say('已儲存「' + name + '」到下載資料夾');
+}
+
+// 事件
+$('tab-practice').onclick = () => tab('practice');
+$('tab-compare').onclick = () => tab('compare');
+$('tab-progress').onclick = () => tab('progress');
+$('btnImport').onclick = () => $('fileSong').click();
+$('fileSong').onchange = (e) => { importSong(e.target.files[0]); e.target.value = ''; };
+$('btnLibrary').onclick = async () => {
+  const songs = (await db.all('songs')).sort((a, b) => b.addedAt - a.addedAt);
+  if (!songs.length) return say('還沒有匯入過歌曲。', true);
+  ask('已匯入歌曲', '<div class="list">' + songs.map((s) => '<label class="chk"><input type="radio" name="songPick" value="' + s.id + '"' + (S.song && s.id === S.song.id ? ' checked' : '') + '> ' + esc(s.name) + '</label>').join('') + '</div><label class="chk"><input type="checkbox" id="songDel"> 刪除選到的歌（連同錄音）</label>', async () => {
+    const v = document.querySelector('input[name=songPick]:checked'); if (!v) return;
+    const s = songs.find((q) => q.id === v.value);
+    if ($('songDel').checked) {
+      for (const t of (await db.all('takes')).filter((t) => t.songId === s.id)) await db.del('takes', t.id);
+      await db.del('files', s.fileId); if (s.origFileId) await db.del('files', s.origFileId); await db.del('songs', s.id);
+      if (S.song && S.song.id === s.id) { stop(); S.song = null; S.buf = null; render(); renderTakes(); }
+      say('已刪除「' + s.name + '」');
+    } else loadSong(s);
+  });
+};
+$('btnPlay').onclick = () => (S.playing ? pause() : play());
+$('seek').oninput = () => { seeking = true; const t = ($('seek').value / 1000) * dur(); $('time').textContent = fmt(t) + ' / ' + fmt(dur()); };
+$('seek').onchange = () => { seeking = false; const t = ($('seek').value / 1000) * dur(); if (S.playing) play(t); else { S.startPos = t; renderTime(); } };
+$('btnA').onclick = () => { if (!S.buf) return; const x = sec(); x.a = pos(); if (x.b != null && x.b <= x.a) x.b = null; S.proc = null; save(); render(); };
+$('btnB').onclick = () => { if (!S.buf) return; const x = sec(); const p = pos(); if (x.a == null || p <= x.a) return say('B 要在 A 後面。', true); x.b = p; S.proc = null; save(); render(); if (S.loop) restartIfPlaying(); };
+$('btnFine').onclick = () => {
+  const x = sec(); if (!x) return;
+  ask('微調 A／B（秒）', '<p class="dim">直接輸入秒數，例如 62.35。</p><div class="row c2"><label>A<input type="number" step="0.01" id="fa" value="' + (x.a != null ? x.a.toFixed(2) : '') + '"></label><label>B<input type="number" step="0.01" id="fb" value="' + (x.b != null ? x.b.toFixed(2) : '') + '"></label></div><div class="row c4"><button type="button" data-n="a" data-d="-0.1">A −0.1</button><button type="button" data-n="a" data-d="0.1">A +0.1</button><button type="button" data-n="b" data-d="-0.1">B −0.1</button><button type="button" data-n="b" data-d="0.1">B +0.1</button></div>', () => {
+    const a = parseFloat($('fa').value), b = parseFloat($('fb').value);
+    x.a = isNaN(a) ? null : Math.max(0, a); x.b = isNaN(b) ? null : Math.min(dur() || b, b);
+    if (x.a != null && x.b != null && x.b <= x.a) { x.b = null; say('B 要在 A 後面，B 已清掉。', true); }
+    S.proc = null; save(); render(); restartIfPlaying();
+  });
+};
+$('dlgBody').addEventListener('click', (e) => { const b = e.target.closest('button[data-n]'); if (!b) return; const f = $(b.dataset.n === 'a' ? 'fa' : 'fb'); f.value = Math.max(0, (parseFloat(f.value) || 0) + parseFloat(b.dataset.d)).toFixed(2); });
+$('btnLoop').onclick = () => { if (!abOk() && !S.loop) return say('先設好 A 和 B 再開循環。', true); S.loop = !S.loop; S.proc = null; render(); restartIfPlaying(); };
+$('btnRec').onclick = () => (S.recording ? stopRec() : startRec());
+$('fileTake').onchange = (e) => { const f = e.target.files[0]; if (f && S.song) saveTake(f, sec().id); e.target.value = ''; };
+$('spDown').onclick = () => setSpeed((S.song ? S.song.speed : 100) - 1);
+$('spUp').onclick = () => setSpeed((S.song ? S.song.speed : 100) + 1);
+$('spSlider').oninput = () => { $('spText').textContent = $('spSlider').value + '%'; };
+$('spSlider').onchange = () => setSpeed(+$('spSlider').value);
+$('spPresets').innerHTML = [60, 70, 80, 90, 100].map((v) => '<button data-v="' + v + '">' + v + '%</button>').join('');
+$('spPresets').onclick = (e) => { const b = e.target.closest('button'); if (b) setSpeed(+b.dataset.v); };
+$('spReset').onclick = () => setSpeed(100);
+$('spInput').onclick = () => ask('輸入速度（50–150%）', '<input type="number" id="spIn" min="50" max="150" value="' + (S.song ? S.song.speed : 100) + '">', () => { const v = parseFloat($('spIn').value); if (!isNaN(v)) setSpeed(v); });
+$('keyDown').onclick = () => setKey((S.song ? S.song.semis : 0) - 1);
+$('keyUp').onclick = () => setKey((S.song ? S.song.semis : 0) + 1);
+$('keyReset').onclick = () => setKey(0);
+$('keySlider').onchange = () => setKey(+$('keySlider').value);
+$('sections').onclick = (e) => { const b = e.target.closest('button[data-sec]'); if (b) pickSection(b.dataset.sec); };
+$('secAdd').onclick = () => { if (!S.song) return; const n = S.song.sections.length; S.song.sections.push({ id: uid(), name: '第' + (NUMS[n] || n + 1) + '段', a: null, b: null, oa: null, ob: null, focus: '', teacher: '' }); pickSection(S.song.sections[n].id); };
+$('secRename').onclick = () => { const x = sec(); if (!x) return; ask('段落名稱', '<input type="text" id="secName" style="width:100%;font-size:16px;padding:10px;border-radius:12px;border:0;background:var(--btn);color:var(--ink)" value="' + esc(x.name) + '"><label class="chk"><input type="checkbox" id="secDel"> 刪除這個段落</label>', () => {
+  if ($('secDel').checked) { if (S.song.sections.length < 2) return say('至少要留一個段落。', true); S.song.sections = S.song.sections.filter((q) => q !== x); pickSection(S.song.sections[0].id); return; }
+  const v = $('secName').value.trim(); if (v) x.name = v; save(); render(); }); };
+$('vocOff').onclick = async () => { if (!S.song) return; S.song.vocal = false; S.proc = null; save(); render(); restartIfPlaying(); };
+$('vocOn').onclick = async () => { if (!S.song || !S.buf) return say('請先匯入歌曲。', true); const t = pos(); const was = S.playing; S.song.vocal = true; await ensureVocal(); S.proc = null; save(); render(); if (was) play(t); };
+$('btnWav').onclick = exportWav;
+$('cmpOrig').onclick = playOrig;
+$('cmpA').onclick = () => playTake(S.cmpA, 'cmpA');
+$('cmpB').onclick = () => playTake(S.cmpB, 'cmpB');
+$('cmpStop').onclick = () => { stopCompare(); stop(); };
+$('cmpSec').onclick = () => chooseSection();
+$('progSec').onclick = () => chooseSection();
+$('origImport').onclick = () => { if (!S.song) return say('請先匯入歌曲或伴奏。', true); $('fileOrig').click(); };
+$('fileOrig').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f || !S.song) return;
+  const id = uid(); await db.put('files', id, { name: f.name, blob: f });
+  if (S.song.origFileId) db.del('files', S.song.origFileId);
+  S.song.origFileId = id; S.song.origName = f.name; save();
+  try { S.orig = await decode(f); say('已匯入原唱「' + f.name + '」'); } catch (err) { say('原唱讀不到，換一個檔案試試。', true); }
+  render();
+};
+$('origAB').onclick = () => {
+  const x = sec(); if (!x || !S.orig) return say('先匯入原唱。', true);
+  ask('原唱 A／B（秒）', '<p class="dim">原唱和伴奏開頭時間不同時，在這裡另外設。留空就沿用這段的 A-B。</p><div class="row c2"><label>A<input type="number" step="0.01" id="fa" value="' + (x.oa != null ? x.oa.toFixed(2) : '') + '"></label><label>B<input type="number" step="0.01" id="fb" value="' + (x.ob != null ? x.ob.toFixed(2) : '') + '"></label></div><div class="row c4"><button type="button" data-n="a" data-d="-0.1">A −0.1</button><button type="button" data-n="a" data-d="0.1">A +0.1</button><button type="button" data-n="b" data-d="-0.1">B −0.1</button><button type="button" data-n="b" data-d="0.1">B +0.1</button></div>', () => {
+    const a = parseFloat($('fa').value), b = parseFloat($('fb').value);
+    x.oa = isNaN(a) ? null : a; x.ob = isNaN(b) ? null : b; save(); render();
+  });
+};
+$('noteEdit').onclick = () => { const x = sec(); if (!x) return say('請先匯入歌曲。', true); ask('練習筆記 · ' + x.name, '<label>練習重點<textarea id="nf">' + esc(x.focus) + '</textarea></label><label>老師提醒<textarea id="nt">' + esc(x.teacher) + '</textarea></label>', () => { x.focus = $('nf').value.trim(); x.teacher = $('nt').value.trim(); save(); render(); }); };
+$('takes').onclick = async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.play) playTake(b.dataset.play);
+  else if (b.dataset.ab) { S.cmpPicked = true; if (b.dataset.ab === 'A') S.cmpA = b.dataset.id; else S.cmpB = b.dataset.id; renderTakes(); }
+  else if (b.dataset.del) { await db.del('takes', b.dataset.del); if (S.cmpA === b.dataset.del) S.cmpA = null; if (S.cmpB === b.dataset.del) S.cmpB = null; renderTakes(); say('已刪除一筆錄音。'); }
+};
+
+// 啟動：離線也能開
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+(async () => {
+  idb = await openDB();
+  try { const t = localStorage.getItem('vp-tab'); if (t) tab(t); } catch (e) {}
+  render();
+  requestAnimationFrame(tick);
+  const last = await db.get('kv', 'last');
+  const song = last && (await db.get('songs', last));
+  if (song) loadSong(song);
+})();
+}
+</script>
+</body>
+</html>
