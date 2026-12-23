@@ -1,4 +1,4 @@
-const C='vp-v9',F=['./','index.html','gate.js','app.bin','vendor/stretch/signalsmith-stretch.js','ai/worker.js','ai/separate.js','ai/models.json','manifest.json','icon-192.png','icon-512.png'];
+const C='vp-v10',F=['./','index.html','gate.js','app.bin','vendor/stretch/signalsmith-stretch.js','ai/worker.js','ai/separate.js','ai/models.json','manifest.json','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting())));
 // 只清舊版的 App 檔案；vp-model（AI 模型）要留著，不然每次更新都要重新下載
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>/^vp-v\d/.test(x)&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
