@@ -1,0 +1,139 @@
+// AI 去人聲的核心：把立體聲切成一段一段，過模型得到人聲，再無縫接回去。
+// 伴奏 = 原曲 − 人聲，所以伴奏裡不會有模型「編」出來的聲音，只可能有沒抓乾淨的殘留。
+// 切段與淡入淡出的方式和 Music-Source-Separation-Training 的 demix() 一致（MIT, Roman Solovyev）。
+// 這份檔案同時給 Web Worker 和 Node 測試使用。
+
+export const RATE = 44100;
+
+// spec：模型吃 [1, 4, F, T]（左實、左虛、右實、右虛），吐出 [1, 4×音軌數, F, T]
+export const NETS = {
+  mel: { n: 2048, hop: 441, window: 'hann', scale: 1, seg: 352800, T: 801, vocal: 0, standardize: false },
+  scnet: { n: 4096, hop: 1024, window: 'ones', scale: 1 / 64, seg: 485100, T: 476, vocal: 3, standardize: true },
+  bs: { n: 2048, hop: 512, window: 'hann', scale: 1, seg: 960000, T: 1876, vocal: 0, standardize: false, split: true },
+};
+
+function makeFFT(n) {
+  const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2), rev = new Uint32Array(n), bits = Math.log2(n);
+  for (let i = 0; i < n / 2; i++) { cos[i] = Math.cos((2 * Math.PI * i) / n); sin[i] = -Math.sin((2 * Math.PI * i) / n); }
+  for (let i = 0; i < n; i++) { let r = 0; for (let b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b); rev[i] = r; }
+  // 就地計算的複數 FFT（正向）。反向時把實部和虛部對調再呼叫即可。
+  return (re, im) => {
+    for (let i = 0; i < n; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (let len = 2; len <= n; len <<= 1) {
+      const h = len >> 1, st = n / len;
+      for (let i = 0; i < n; i += len) for (let k = 0, w = 0; k < h; k++, w += st) {
+        const a = i + k, b = a + h, xr = re[b] * cos[w] - im[b] * sin[w], xi = re[b] * sin[w] + im[b] * cos[w];
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+      }
+    }
+  };
+}
+
+function reflect(i, n) {
+  if (n === 1) return 0;
+  const p = 2 * (n - 1);
+  i = ((i % p) + p) % p;
+  return i < n ? i : p - i;
+}
+
+export function makeSTFT({ n, hop, window, scale, T }) {
+  const F = n / 2 + 1, fft = makeFFT(n), re = new Float64Array(n), im = new Float64Array(n), win = new Float64Array(n), P = F * T;
+  for (let i = 0; i < n; i++) win[i] = window === 'ones' ? 1 : 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n);
+  const total = (T - 1) * hop + n, env = new Float64Array(total);
+  for (let t = 0; t < T; t++) for (let i = 0; i < n; i++) env[t * hop + i] += win[i] * win[i];
+  return {
+    F,
+    // 左右聲道當成一個複數訊號的實部與虛部，一次 FFT 算兩個聲道
+    forward(l, r, out) {
+      const N = l.length;
+      for (let t = 0; t < T; t++) {
+        const p0 = t * hop - n / 2;
+        for (let i = 0; i < n; i++) { const j = p0 + i, q = j >= 0 && j < N ? j : reflect(j, N); re[i] = l[q] * win[i]; im[i] = r[q] * win[i]; }
+        fft(re, im);
+        for (let f = 0; f < F; f++) {
+          const g = (n - f) % n, k = f * T + t;
+          out[k] = ((re[f] + re[g]) / 2) * scale; out[k + P] = ((im[f] - im[g]) / 2) * scale;
+          out[k + 2 * P] = ((im[f] + im[g]) / 2) * scale; out[k + 3 * P] = ((re[g] - re[f]) / 2) * scale;
+        }
+      }
+      return out;
+    },
+    inverse(z, base, len) {
+      const L = new Float64Array(total), R = new Float64Array(total), s = 1 / (scale * n);
+      for (let t = 0; t < T; t++) {
+        for (let f = 0; f < F; f++) {
+          const k = base + f * T + t, edge = f === 0 || f === n / 2;
+          const a = z[k], b = edge ? 0 : z[k + P], c = z[k + 2 * P], d = edge ? 0 : z[k + 3 * P];
+          re[f] = a - d; im[f] = b + c;
+          if (!edge) { re[n - f] = a + d; im[n - f] = c - b; }
+        }
+        fft(im, re); // 對調 = 反向轉換
+        const o = t * hop;
+        for (let i = 0; i < n; i++) { L[o + i] += re[i] * win[i] * s; R[o + i] += im[i] * win[i] * s; }
+      }
+      const l = new Float32Array(len), r = new Float32Array(len), pad = n / 2;
+      for (let i = 0; i < len && i + pad < total; i++) if (env[i + pad] > 1e-8) { l[i] = L[i + pad] / env[i + pad]; r[i] = R[i + pad] / env[i + pad]; }
+      return [l, r];
+    },
+  };
+}
+
+// 每段前後各重疊一半。第 k 塊成品是 [k×步長, (k+1)×步長)，算完就交出去，可以中斷後接著做。
+export function plan(N, net) {
+  const L = net.seg, step = L / 2, border = N > 2 * step ? step : 0, M = N + 2 * border;
+  const count = M <= L ? 1 : Math.ceil((M - L) / step) + 1;
+  return { L, step, border, M, count };
+}
+
+/**
+ * chs：[左, 右]，44.1kHz。run(spec) 執行模型並回傳輸出陣列。
+ * from：已經有幾塊成品（續做用）。onPiece(k, 左, 右) 收成品，位置見 plan()。
+ */
+export async function separate(chs, net, run, { from = 0, onPiece, onProgress, cancelled } = {}) {
+  const N = chs[0].length, { L, step, border, M, count } = plan(N, net), stft = makeSTFT(net), fade = Math.floor(L / 10);
+  let mean = 0, sd = 1;
+  if (net.standardize) {
+    let v = 0;
+    for (let i = 0; i < N; i++) mean += (chs[0][i] + chs[1][i]) / 2;
+    mean /= N;
+    for (let i = 0; i < N; i++) { const d = (chs[0][i] + chs[1][i]) / 2 - mean; v += d * d; }
+    sd = Math.sqrt(v / N) || 1;
+  }
+  const at = (c, i) => { const j = i - border; return (c[j >= 0 && j < N ? j : reflect(j, N)] - mean) / sd; };
+  const spec = new Float32Array(4 * stft.F * net.T), padLen = Math.max(L, (net.T - 1) * net.hop);
+  const seg = [new Float32Array(padLen), new Float32Array(padLen)];
+  let acc = [new Float64Array(L), new Float64Array(L)], ws = new Float64Array(L);
+  for (let k = Math.max(0, from - 1); k < count; k++) {
+    if (cancelled && cancelled()) return false;
+    const start = k * step, len = Math.min(L, M - start), mirror = len > L / 2;
+    for (let c = 0; c < 2; c++) {
+      seg[c].fill(0);
+      for (let i = 0; i < L; i++) seg[c][i] = i < len ? at(chs[c], start + i) : mirror ? at(chs[c], start + reflect(i, len)) : 0;
+    }
+    const z = await run(stft.forward(seg[0], seg[1], spec), [1, 4, stft.F, net.T]);
+    const v = stft.inverse(z, net.vocal * 4 * stft.F * net.T, L);
+    for (let i = 0; i < len; i++) {
+      let w = 1;
+      if (k > 0 && i < fade) w = i / (fade - 1);
+      if (k < count - 1 && i >= L - fade) w = Math.min(w, (L - 1 - i) / (fade - 1));
+      ws[i] += w; acc[0][i] += v[0][i] * w * sd; acc[1][i] += v[1][i] * w * sd;
+    }
+    const last = k === count - 1, n = last ? L : step;
+    if (k >= from) {
+      const out = acc.map((a) => { const o = new Float32Array(n); for (let i = 0; i < n; i++) if (ws[i] > 0) o[i] = a[i] / ws[i]; return o; });
+      await onPiece(k, out[0], out[1]);
+    }
+    for (const a of [acc[0], acc[1], ws]) { a.copyWithin(0, step); a.fill(0, L - step); }
+    if (onProgress) onProgress(k + 1, count);
+  }
+  return true;
+}
+
+// 把所有成品接成和原曲一樣長的人聲
+export function join(pieces, N, net) {
+  const { step, border } = plan(N, net), out = [new Float32Array(N), new Float32Array(N)];
+  pieces.forEach((p, k) => {
+    for (let c = 0; c < 2; c++) for (let i = 0, d = k * step - border; i < p[c].length; i++, d++) if (d >= 0 && d < N) out[c][d] = p[c][i];
+  });
+  return out;
+}

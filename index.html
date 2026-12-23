@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#13121c">
+<meta name="robots" content="noindex">
+<title>聲線練唱</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:dark;--bg:#13121c;--card:#1e1d2b;--btn:#2d2b40;--ink:#f2f0ff;--dim:#a7a3c4;--acc:#c4b5fd;--acc-ink:#1b1530;--ok:#7ee0b5;--warn:#ffb4a8}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+main{max-width:480px;margin:0 auto;padding:28px 16px 60px}
+main.mid{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;text-align:center}
+main.mid img{width:96px;height:96px;border-radius:24px;margin:0 auto 16px}
+h1{font-size:28px;line-height:1.25;margin:0 0 8px}
+h2{font-size:18px;color:var(--dim);margin:28px 0 8px}
+p{margin:0 0 16px;color:var(--dim);overflow-wrap:anywhere}
+button{font:inherit;font-weight:700;color:var(--ink);background:var(--btn);border:0;border-radius:14px;min-height:52px;padding:10px 18px;cursor:pointer}
+button.pri{background:var(--acc);color:var(--acc-ink)}
+button:disabled{opacity:.5}
+main.mid button{width:100%;margin-top:10px}
+.row{background:var(--card);border-radius:18px;padding:14px;margin:10px 0;display:flex;align-items:center;gap:12px}
+.row div{flex:1}
+.row b,.row span{display:block;overflow-wrap:anywhere}
+.row span{font-size:14px;color:var(--dim)}
+.row button{flex:none}
+.err{color:var(--warn)}
+.top{display:flex;gap:10px;margin:18px 0}
+.top button{flex:1}
+</style>
+</head>
+<body>
+<main id="m" class="mid"><img src="icon-192.png" alt=""><p>打開中…</p></main>
+<noscript>請打開瀏覽器的 JavaScript。</noscript>
+<script type="module" src="gate.js"></script>
+</body>
+</html>
