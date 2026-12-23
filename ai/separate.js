@@ -85,11 +85,14 @@ export function plan(N, net) {
   return { L, step, border, M, count };
 }
 
+const rms = (chs) => { let e = 0, n = 0; for (const c of chs) { for (let i = 0; i < c.length; i++) e += c[i] * c[i]; n += c.length; } return Math.sqrt(e / n); };
+
 /**
  * chs：[左, 右]，44.1kHz。run(spec) 執行模型並回傳輸出陣列。
+ * 幾乎沒聲音的段落（前奏、結尾留白）模型會亂猜，直接當作沒有人聲。
  * from：已經有幾塊成品（續做用）。onPiece(k, 左, 右) 收成品，位置見 plan()。
  */
-export async function separate(chs, net, run, { from = 0, onPiece, onProgress, cancelled } = {}) {
+export async function separate(chs, net, run, { from = 0, onPiece, onProgress, onProbe, cancelled } = {}) {
   const N = chs[0].length, { L, step, border, M, count } = plan(N, net), stft = makeSTFT(net), fade = Math.floor(L / 10);
   let mean = 0, sd = 1;
   if (net.standardize) {
@@ -99,24 +102,49 @@ export async function separate(chs, net, run, { from = 0, onPiece, onProgress, c
     for (let i = 0; i < N; i++) { const d = (chs[0][i] + chs[1][i]) / 2 - mean; v += d * d; }
     sd = Math.sqrt(v / N) || 1;
   }
-  const at = (c, i) => { const j = i - border; return (c[j >= 0 && j < N ? j : reflect(j, N)] - mean) / sd; };
+  const at = (c, i) => { const j = i - border; return c[j >= 0 && j < N ? j : reflect(j, N)]; };
   const spec = new Float32Array(4 * stft.F * net.T), padLen = Math.max(L, (net.T - 1) * net.hop);
   const seg = [new Float32Array(padLen), new Float32Array(padLen)];
-  let acc = [new Float64Array(L), new Float64Array(L)], ws = new Float64Array(L);
-  for (let k = Math.max(0, from - 1); k < count; k++) {
-    if (cancelled && cancelled()) return false;
+  // 讀第 k 段（原始音量）
+  const load = (k) => {
     const start = k * step, len = Math.min(L, M - start), mirror = len > L / 2;
     for (let c = 0; c < 2; c++) {
       seg[c].fill(0);
       for (let i = 0; i < L; i++) seg[c][i] = i < len ? at(chs[c], start + i) : mirror ? at(chs[c], start + reflect(i, len)) : 0;
     }
-    const z = await run(stft.forward(seg[0], seg[1], spec), [1, 4, stft.F, net.T]);
-    const v = stft.inverse(z, net.vocal * 4 * stft.F * net.T, L);
+    return len;
+  };
+  const whole = rms(chs);
+  // 算出 seg 的人聲。大聲的段落結果不合理 = 裝置算錯，丟出錯誤；很小聲的段落不合理就當作沒有人聲
+  const infer = async () => {
+    const level = rms(seg);
+    if (level < 1e-5 || level < whole * 1e-3) return null;
+    const input = net.standardize ? seg.map((c) => { const o = new Float32Array(padLen); for (let i = 0; i < L; i++) o[i] = (c[i] - mean) / sd; return o; }) : seg;
+    const z = await run(stft.forward(input[0], input[1], spec), [1, 4, stft.F, net.T]);
+    const v = stft.inverse(z, net.vocal * 4 * stft.F * net.T, L), out = rms(v) * sd;
+    if (!Number.isFinite(out)) throw new Error('計算結果不是數字');
+    if (out > 2 * level) { if (level < whole * 0.1) return null; throw new Error('計算結果太大聲，' + (out / level).toFixed(1) + ' 倍'); }
+    return v;
+  };
+  // 先試算最大聲的一段：跑不動的裝置馬上就知道，也能先估時間
+  if (onProbe && from === 0) {
+    let best = 0, top = -1;
+    for (let k = 0; k < count; k++) { let e = 0; for (let i = Math.max(0, k * step - border), n = Math.min(N, k * step - border + L); i < n; i += 32) e += chs[0][i] ** 2 + chs[1][i] ** 2; if (e > top) { top = e; best = k; } }
+    load(best);
+    const t = Date.now(), v = await infer();
+    if (v && rms(v) === 0) throw new Error('計算結果全是空的');
+    onProbe(Date.now() - t, count);
+  }
+  let acc = [new Float64Array(L), new Float64Array(L)], ws = new Float64Array(L);
+  for (let k = Math.max(0, from - 1); k < count; k++) {
+    if (cancelled && cancelled()) return false;
+    const len = load(k), v = await infer();
     for (let i = 0; i < len; i++) {
       let w = 1;
       if (k > 0 && i < fade) w = i / (fade - 1);
       if (k < count - 1 && i >= L - fade) w = Math.min(w, (L - 1 - i) / (fade - 1));
-      ws[i] += w; acc[0][i] += v[0][i] * w * sd; acc[1][i] += v[1][i] * w * sd;
+      ws[i] += w;
+      if (v) { acc[0][i] += v[0][i] * w * sd; acc[1][i] += v[1][i] * w * sd; }
     }
     const last = k === count - 1, n = last ? L : step;
     if (k >= from) {
