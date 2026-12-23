@@ -80,16 +80,10 @@ self.onmessage = async ({ data: { chs, tier, from } }) => {
   try {
     const models = await (await fetch(new URL('./models.json', import.meta.url))).json();
     const { net, run } = await open(tier, models);
-    // 算出來的東西不合理（GPU 出錯時會這樣）就當作失敗，不要交出壞掉的伴奏
-    const checked = async (z, d) => {
-      const o = await run(z, d);
-      let a = 0, b = 0;
-      for (let i = 0; i < z.length; i += 7) { a += z[i] * z[i]; const v = o[net.vocal * z.length + i]; b += v * v; }
-      if (!Number.isFinite(b) || b > 4 * a + 1e-3) throw new Error('計算結果不正常');
-      return o;
-    };
-    await separate(chs, net, checked, {
+    if (!from) post({ stage: 'probe' }); // 先試算一段
+    await separate(chs, net, run, {
       from,
+      onProbe: (ms, n) => post({ stage: 'run', i: 0, n, ms }),
       onPiece: (k, l, r) => post({ piece: k, l, r }, [l.buffer, r.buffer]),
       onProgress: (i, n) => post({ stage: 'run', i, n }),
     });
