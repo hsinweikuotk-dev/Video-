@@ -7,24 +7,36 @@ export const RATE = 44100;
 
 // spec：模型吃 [1, 4, F, T]（左實、左虛、右實、右虛），吐出 [1, 4×音軌數, F, T]
 export const NETS = {
-  mel: { n: 2048, hop: 441, window: 'hann', scale: 1, seg: 352800, T: 801, vocal: 0, standardize: false },
+  mel: { n: 2048, hop: 441, window: 'hann', scale: 1, seg: 484658, T: 1100, vocal: 0, standardize: false },
   scnet: { n: 4096, hop: 1024, window: 'ones', scale: 1 / 64, seg: 485100, T: 476, vocal: 3, standardize: true },
-  bs: { n: 2048, hop: 512, window: 'hann', scale: 1, seg: 960000, T: 1876, vocal: 0, standardize: false, split: true },
 };
 
+// 就地計算的複數 FFT（正向）。反向時把實部和虛部對調再呼叫即可。
+// n 可以是 2 的次方再乘上 3 或 5：先拆成 n = m × odd，做 odd 組長度 m 的 FFT，再合起來。
 function makeFFT(n) {
-  const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2), rev = new Uint32Array(n), bits = Math.log2(n);
-  for (let i = 0; i < n / 2; i++) { cos[i] = Math.cos((2 * Math.PI * i) / n); sin[i] = -Math.sin((2 * Math.PI * i) / n); }
-  for (let i = 0; i < n; i++) { let r = 0; for (let b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b); rev[i] = r; }
-  // 就地計算的複數 FFT（正向）。反向時把實部和虛部對調再呼叫即可。
-  return (re, im) => {
-    for (let i = 0; i < n; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
-    for (let len = 2; len <= n; len <<= 1) {
+  let m = 1;
+  while (n % (m * 2) === 0) m *= 2;
+  const odd = n / m, cos = new Float64Array(n), sin = new Float64Array(n), rev = new Uint32Array(m), bits = Math.log2(m);
+  for (let i = 0; i < n; i++) { cos[i] = Math.cos((2 * Math.PI * i) / n); sin[i] = -Math.sin((2 * Math.PI * i) / n); }
+  for (let i = 0; i < m; i++) { let r = 0; for (let b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b); rev[i] = r; }
+  const pow2 = (re, im) => {
+    for (let i = 0; i < m; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (let len = 2; len <= m; len <<= 1) {
       const h = len >> 1, st = n / len;
-      for (let i = 0; i < n; i += len) for (let k = 0, w = 0; k < h; k++, w += st) {
+      for (let i = 0; i < m; i += len) for (let k = 0, w = 0; k < h; k++, w += st) {
         const a = i + k, b = a + h, xr = re[b] * cos[w] - im[b] * sin[w], xi = re[b] * sin[w] + im[b] * cos[w];
         re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
       }
+    }
+  };
+  if (odd === 1) return pow2;
+  const A = new Float64Array(n), B = new Float64Array(n), rows = Array.from({ length: odd }, (_, r) => [A.subarray(r * m, (r + 1) * m), B.subarray(r * m, (r + 1) * m)]);
+  return (re, im) => {
+    for (let r = 0; r < odd; r++) { const [a, b] = rows[r]; for (let i = 0, j = r; i < m; i++, j += odd) { a[i] = re[j]; b[i] = im[j]; } pow2(a, b); }
+    for (let k = 0; k < n; k++) {
+      let x = 0, y = 0;
+      for (let r = 0, w = 0, q = k % m; r < odd; r++, w += k, q += m) { if (w >= n) w -= n; x += A[q] * cos[w] - B[q] * sin[w]; y += A[q] * sin[w] + B[q] * cos[w]; }
+      re[k] = x; im[k] = y;
     }
   };
 }
@@ -124,6 +136,11 @@ export async function separate(chs, net, run, { from = 0, onPiece, onProgress, o
     const v = stft.inverse(z, net.vocal * 4 * stft.F * net.T, L), out = rms(v) * sd;
     if (!Number.isFinite(out)) throw new Error('計算結果不是數字');
     if (out > 2 * level) { if (level < whole * 0.1) return null; throw new Error('計算結果太大聲，' + (out / level).toFixed(1) + ' 倍'); }
+    // 正確的人聲從原曲扣掉後只會變小聲；變大聲表示算出來的是雜訊
+    let e = 0;
+    for (let c = 0; c < 2; c++) for (let i = 0; i < L; i++) e += (seg[c][i] - v[c][i] * sd) ** 2;
+    const rest = Math.sqrt(e / (2 * L));
+    if (rest > 1.2 * level && level > whole * 0.1) throw new Error('計算結果是雜訊，' + (rest / level).toFixed(1) + ' 倍');
     return v;
   };
   // 先試算最大聲的一段：跑不動的裝置馬上就知道，也能先估時間
