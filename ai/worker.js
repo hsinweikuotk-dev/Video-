@@ -9,7 +9,7 @@ const post = (m, t) => self.postMessage(m, t || []);
 async function sha(buf) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map((b) => b.toString(16).padStart(2, '0')).join(''); }
 
 // 模型分成 16MB 一塊下載，每塊核對後才存起來；中途斷線，下次從斷掉的那塊接著下載
-async function fetchModel(m) {
+async function fetchModel(m, quiet) {
   const cache = await caches.open(CACHE), out = new Uint8Array(m.size);
   for (let i = 0; i < m.parts.length; i++) {
     const from = i * PART, to = Math.min(m.size, from + PART), key = m.url + '?part=' + i;
@@ -28,7 +28,7 @@ async function fetchModel(m) {
       await cache.put(key, new Response(buf));
     }
     out.set(new Uint8Array(buf), from);
-    post({ stage: 'download', p: to / m.size, mb: Math.round(m.size / 1e6) });
+    if (!quiet) post({ stage: 'download', p: to / m.size, mb: Math.round(m.size / 1e6) });
   }
   return out;
 }
@@ -47,7 +47,6 @@ async function guarded(fn) {
 }
 
 async function open(tier, models) {
-  const base = new URL('./', import.meta.url);
   if (tier === 'lite') {
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
     const bytes = await fetchModel(models.lite);
@@ -56,24 +55,33 @@ async function open(tier, models) {
     return { net: NETS.scnet, run: async (z, d) => (await s.run({ mix_spec: new ort.Tensor('float32', z, d) })).stems_spec.data };
   }
   const gpu = navigator.gpu && (await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }));
-  if (!gpu) throw Object.assign(new Error('這台裝置沒有可用的 GPU 運算'), { code: 'nogpu' });
-  const m = gpu.features.has('shader-f16') ? models.f16 : models.f32;
-  const graph = new Uint8Array(await (await fetch(new URL(m.graph, base))).arrayBuffer());
-  const data = await fetchModel(m);
+  if (!gpu || !gpu.features.has('shader-f16')) throw Object.assign(new Error('這台裝置沒有可用的 GPU 運算'), { code: 'nogpu' });
+  const graph = await fetchModel(models.graph, true);
+  let data = await fetchModel(models.weights);
   post({ stage: 'load' });
-  // 權重直接從下載的檔案搬進 GPU，不在記憶體裡多複製一份
-  const s = await ort.InferenceSession.create(graph, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all', externalData: [{ path: 'weights', data }] });
-  if (m === models.f32) return { net: NETS.mel, run: (z, d) => guarded(async () => (await s.run({ mix_spec: new ort.Tensor('float32', z, d) })).stems_spec.data) };
-  return {
-    net: NETS.mel,
-    run: (z, d) => guarded(async () => {
-      const P = d[2] * d[3], D = [1, 2, d[2], d[3]], re = new Float32Array(2 * P), im = new Float32Array(2 * P), w = new Float32Array(4 * P);
-      for (let c = 0; c < 2; c++) { re.set(z.subarray(2 * c * P, (2 * c + 1) * P), c * P); im.set(z.subarray((2 * c + 1) * P, (2 * c + 2) * P), c * P); }
-      const o = await s.run({ spec_real: new ort.Tensor('float32', re, D), spec_imag: new ort.Tensor('float32', im, D) });
-      for (let c = 0; c < 2; c++) { w.set(o.out_spec_real.data.subarray(c * P, (c + 1) * P), 2 * c * P); w.set(o.out_spec_imag.data.subarray(c * P, (c + 1) * P), (2 * c + 1) * P); }
-      return w;
-    }),
-  };
+  // simple：用過的 GPU 記憶體盡量重複使用，手機才裝得下
+  const s = await guarded(() => ort.InferenceSession.create(graph, {
+    executionProviders: [{ name: 'webgpu', storageBufferCacheMode: 'simple' }], graphOptimizationLevel: 'all',
+    externalData: [{ path: 'duality_student_core_t1100.onnx.data', data }],
+  }));
+  data = null;
+  return { net: NETS.mel, run: (z, [, , F, T]) => guarded(() => runMask(s, z, F, T)) };
+}
+
+// 這個模型吃 [1, 2F, T, 2]（頻率與左右聲道交錯），吐出同形狀的複數遮罩；人聲 = 頻譜 × 遮罩
+async function runMask(s, z, F, T) {
+  const P = F * T, x = new Float32Array(4 * P);
+  for (let c = 0; c < 2; c++) for (let f = 0; f < F; f++) for (let t = 0; t < T; t++) {
+    const k = 2 * c * P + f * T + t, j = ((2 * f + c) * T + t) * 2;
+    x[j] = z[k]; x[j + 1] = z[k + P];
+  }
+  const { masks } = await s.run({ stft_repr: new ort.Tensor('float32', x, [1, 2 * F, T, 2]) });
+  const m = masks.data, out = new Float32Array(4 * P);
+  for (let c = 0; c < 2; c++) for (let f = 0; f < F; f++) for (let t = 0; t < T; t++) {
+    const k = 2 * c * P + f * T + t, j = ((2 * f + c) * T + t) * 2;
+    out[k] = z[k] * m[j] - z[k + P] * m[j + 1]; out[k + P] = z[k] * m[j + 1] + z[k + P] * m[j];
+  }
+  return out;
 }
 
 self.onmessage = async ({ data: { chs, tier, from } }) => {
